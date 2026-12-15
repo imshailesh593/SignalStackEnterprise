@@ -4,15 +4,23 @@ import { runDualPassDiff } from './crawler/renderDiff.js'
 import { runDiagnostics } from './rules/diagnosticEngine.js'
 import { scanSubdomains } from './services/dnsScanner.js'
 import { buildHealthSummary } from './services/localApexBridge.js'
+import { syncPropertyPipeline } from './services/syncService.js'
+import { initJobQueue } from './queue/jobQueue.js'
+import { authRoutes } from './routes/auth.js'
+import { propertyRoutes } from './routes/properties.js'
 import { verifyWebhook } from './utils/crypto.js'
-import { getPool } from './db.js'
 
 const app = Fastify({ logger: true })
+
+initJobQueue({
+  'property.sync': async ({ property, withPlaywright }) => syncPropertyPipeline(property, { withPlaywright }),
+})
 
 app.get('/health', async () => ({
   status: 'ok',
   service: 'signalstack',
   dbConfigured: Boolean(process.env.DATABASE_URL),
+  redisConfigured: Boolean(process.env.REDIS_URL),
 }))
 
 // Public 15-second free audit wedge (/v1/public/check)
@@ -80,31 +88,6 @@ app.get('/v1/cms-plugin/sync', async (req) => ({
   },
 }))
 
-// Register a property (requires PostgreSQL DATABASE_URL)
-app.post('/v1/properties', async (req, reply) => {
-  const pool = getPool()
-  if (!pool) return reply.code(503).send({ error: 'DATABASE_URL not configured' })
-  const { tenantName = 'Default Tenant', gscSiteUrl, canonicalOrigin, ga4PropertyId = null } = req.body || {}
-  if (!gscSiteUrl || !canonicalOrigin) return reply.code(400).send({ error: 'gscSiteUrl and canonicalOrigin are required' })
-
-  const client = await pool.connect()
-  try {
-    await client.query('BEGIN')
-    const t = await client.query('INSERT INTO tenants (name) VALUES ($1) RETURNING id', [tenantName])
-    const p = await client.query(
-      'INSERT INTO properties (tenant_id, gsc_site_url, canonical_origin, ga4_property_id) VALUES ($1,$2,$3,$4) RETURNING *',
-      [t.rows[0].id, gscSiteUrl, canonicalOrigin, ga4PropertyId],
-    )
-    await client.query('COMMIT')
-    return reply.code(201).send(p.rows[0])
-  } catch (err) {
-    await client.query('ROLLBACK')
-    return reply.code(500).send({ error: err.message })
-  } finally {
-    client.release()
-  }
-})
-
 // LocalApex API bridge health summary + signed webhook receiver
 app.get('/v1/integrations/localapex/health', async (req) => {
   const domain = req.query.domain || 'example.com'
@@ -119,6 +102,9 @@ app.post('/v1/webhooks/localapex', async (req, reply) => {
   }
   return { received: true, event: req.body?.event || 'unknown' }
 })
+
+await app.register(authRoutes)
+await app.register(propertyRoutes)
 
 const port = Number(process.env.PORT || 4040)
 app.listen({ port, host: '0.0.0.0' }).catch((err) => {

@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS users (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
   email TEXT UNIQUE NOT NULL,
+  password_hash TEXT,
   role TEXT NOT NULL DEFAULT 'owner' CHECK (role IN ('owner', 'admin', 'analyst', 'viewer')),
   sso_provider TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()

@@ -3,6 +3,9 @@ import assert from 'node:assert/strict'
 import { extractHtmlSignals } from '../src/crawler/httpScanner.js'
 import { runDiagnostics } from '../src/rules/diagnosticEngine.js'
 import { encryptToken, decryptToken, signWebhook, verifyWebhook } from '../src/utils/crypto.js'
+import { hashPassword, verifyPassword, signJwt, verifyJwt } from '../src/utils/auth.js'
+import { classifyUrl, parseSitemapXml } from '../src/services/sitemapParser.js'
+import { selectUrlsForInspection } from '../src/services/syncService.js'
 
 describe('extractHtmlSignals', () => {
   it('extracts title, h1, canonical, wordCount, and JSON-LD types', () => {
@@ -59,5 +62,41 @@ describe('crypto helpers', () => {
     const { signature } = signWebhook(body, 'shared-secret')
     assert.equal(verifyWebhook(body, signature, 'shared-secret'), true)
     assert.equal(verifyWebhook({ ...body, event: 'tampered' }, signature, 'shared-secret'), false)
+  })
+})
+
+describe('auth & JWT', () => {
+  it('hashes/verifies passwords and signs/verifies JWT claims', () => {
+    const hash = hashPassword('super-secret-pass')
+    assert.equal(verifyPassword('super-secret-pass', hash), true)
+    assert.equal(verifyPassword('wrong-pass', hash), false)
+
+    const token = signJwt({ sub: 'u1', tenantId: 't1', role: 'owner' })
+    const claims = verifyJwt(token)
+    assert.equal(claims.sub, 'u1')
+    assert.equal(claims.role, 'owner')
+  })
+})
+
+describe('sitemapParser & quota scheduler', () => {
+  it('classifies URLs into Tier 1/2/3 and parses sitemap XML', () => {
+    assert.equal(classifyUrl('https://mavericinfotech.in/services/web-development').tier, 1)
+    assert.equal(classifyUrl('https://mavericinfotech.in/blog/test-post').tier, 2)
+    assert.equal(classifyUrl('https://mavericinfotech.in/privacy-policy').tier, 3)
+
+    const parsed = parseSitemapXml('<urlset><url><loc>https://mavericinfotech.in/</loc></url></urlset>')
+    assert.equal(parsed.isIndex, false)
+    assert.deepEqual(parsed.locs, ['https://mavericinfotech.in/'])
+  })
+
+  it('caps daily inspections at 80% of budget prioritizing Tier 1 first', () => {
+    const urls = [
+      { url: 'https://a.com/other', tier: 3 },
+      { url: 'https://a.com/services/web', tier: 1 },
+      { url: 'https://a.com/blog/post', tier: 2 },
+    ]
+    const selected = selectUrlsForInspection(urls, 2) // 80% of 2 = 1
+    assert.equal(selected.length, 1)
+    assert.equal(selected[0].tier, 1)
   })
 })
