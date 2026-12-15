@@ -8,6 +8,7 @@ import {
   buildWeeklyRoiDigest,
 } from '../services/intelligenceService.js'
 import { indexPropertyKnowledge, askPropertyCopilot } from '../services/ragService.js'
+import { buildCmsBundle, formatUrlsCsv } from '../services/exportService.js'
 
 export async function intelligenceRoutes(app) {
   app.get('/v1/properties/:id/competitors', { preHandler: [requireAuth] }, async (req, reply) => {
@@ -72,5 +73,50 @@ export async function intelligenceRoutes(app) {
     const { question } = req.body || {}
     if (!question) return reply.code(400).send({ error: 'question is required' })
     return askPropertyCopilot(property.id, question)
+  })
+
+  app.get('/v1/properties/:id/cms-bundle', { preHandler: [requireAuth] }, async (req, reply) => {
+    const property = await getPropertyById(req.params.id, req.user.tenantId)
+    if (!property) return reply.code(404).send({ error: 'Property not found' })
+    const pool = getPool()
+    let diagnostics = []
+    if (pool) {
+      const diagRes = await pool.query(
+        "SELECT rule_code, summary FROM diagnostics WHERE property_id = $1 AND status = 'open' LIMIT 20",
+        [property.id],
+      )
+      diagnostics = diagRes.rows
+    }
+    return buildCmsBundle({
+      canonicalOrigin: property.canonical_origin,
+      gscSiteUrl: property.gsc_site_url,
+      diagnostics,
+    })
+  })
+
+  app.get('/v1/properties/:id/export', { preHandler: [requireAuth] }, async (req, reply) => {
+    const property = await getPropertyById(req.params.id, req.user.tenantId)
+    if (!property) return reply.code(404).send({ error: 'Property not found' })
+    const pool = getPool()
+    let urls = []
+    if (pool) {
+      const res = await pool.query(
+        `SELECT u.tier, u.url, s.http_status, s.coverage_state, s.raw_word_count, s.rendered_word_count, s.schema_types
+         FROM urls u
+         LEFT JOIN LATERAL (SELECT * FROM url_snapshots WHERE url_id = u.id ORDER BY captured_at DESC LIMIT 1) s ON true
+         WHERE u.property_id = $1
+         ORDER BY u.tier ASC, u.url ASC
+         LIMIT 500`,
+        [property.id],
+      )
+      urls = res.rows
+    }
+    if (req.query?.format === 'csv') {
+      return reply
+        .header('Content-Type', 'text/csv; charset=utf-8')
+        .header('Content-Disposition', `attachment; filename="signalstack-${property.id}.csv"`)
+        .send(formatUrlsCsv(urls))
+    }
+    return { propertyId: property.id, gscSiteUrl: property.gsc_site_url, urls }
   })
 }

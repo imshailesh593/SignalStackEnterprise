@@ -25,6 +25,8 @@ initJobQueue({
 app.get('/health', async () => ({
   status: 'ok',
   service: 'signalstack',
+  domain: process.env.APP_DOMAIN || 'signalstack.mavericinfotech.in',
+  webBuilt: existsSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'web', 'dist', 'index.html')),
   dbConfigured: Boolean(process.env.DATABASE_URL),
   redisConfigured: Boolean(process.env.REDIS_URL),
 }))

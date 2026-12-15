@@ -26,6 +26,7 @@ export default function DashboardView() {
   const [billing, setBilling] = useState(null)
   const [plans, setPlans] = useState([])
   const [addonPacks, setAddonPacks] = useState([])
+  const [cmsBundle, setCmsBundle] = useState(null)
 
   const api = async (path, opts = {}) => {
     const res = await fetch(path, {
@@ -209,6 +210,36 @@ export default function DashboardView() {
     }
   }
 
+  const handleLoadCmsBundle = async () => {
+    if (!selectedId) return
+    try {
+      const res = await api(`/v1/properties/${selectedId}/cms-bundle`)
+      setCmsBundle(res)
+    } catch (err) {
+      setStatusMsg(err.message)
+    }
+  }
+
+  const handleDownloadCsv = async () => {
+    if (!selectedId) return
+    try {
+      const res = await fetch(`/v1/properties/${selectedId}/export?format=csv`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const csv = await res.text()
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `signalstack-${selectedId}.csv`
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      setStatusMsg(err.message)
+    }
+  }
+
   if (!token) {
     return (
       <div className="max-w-md mx-auto rounded-2xl border border-slate-800 bg-slate-900 p-7">
@@ -305,6 +336,7 @@ export default function DashboardView() {
           ['overview', 'Overview & Decay'],
           ['competitors', 'Competitors & AI SoV'],
           ['copilot', 'RAG SEO Copilot'],
+          ['exports', 'CMS Bundle & BI Export'],
           ['billing', 'Billing & Credits'],
         ].map(([id, label]) => (
           <button
@@ -495,6 +527,48 @@ export default function DashboardView() {
                 {ragAnswer.grounded ? 'Grounded Answer' : 'No Indexed Matches'}
               </div>
               <pre className="whitespace-pre-wrap text-xs text-slate-200 font-sans">{ragAnswer.answer}</pre>
+            </div>
+          )}
+        </div>
+      )}
+
+      {subTab === 'exports' && (
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-slate-800 bg-slate-900 p-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-white">Zero-Code CMS Patch Bundle &amp; BI Export</h3>
+              <p className="text-xs text-slate-400">Generate .htaccess 410 rules, AI-ready robots.txt, llms.txt, JSON-LD, or export CSV for Looker/BigQuery.</p>
+            </div>
+            <div className="flex gap-2">
+              <button onClick={handleLoadCmsBundle} disabled={!selectedId} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white disabled:opacity-40">
+                Generate CMS Bundle
+              </button>
+              <button onClick={handleDownloadCsv} disabled={!selectedId} className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-sky-300 disabled:opacity-40">
+                Download CSV Export
+              </button>
+            </div>
+          </div>
+          {cmsBundle && (
+            <div className="grid lg:grid-cols-2 gap-4">
+              {[
+                ['.htaccess (410 Gone + HTTPS)', cmsBundle.htaccess],
+                ['robots.txt (AI Search Openness)', cmsBundle.robotsTxt],
+                ['llms.txt (AI Citation Summary)', cmsBundle.llmsTxt],
+                ['Organization JSON-LD', cmsBundle.jsonLd],
+              ].map(([title, content]) => (
+                <div key={title} className="rounded-2xl border border-slate-800 bg-slate-900 p-4">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-bold text-white">{title}</span>
+                    <button
+                      onClick={() => { navigator.clipboard?.writeText(content); setStatusMsg(`Copied ${title}.`) }}
+                      className="text-[11px] text-sky-400 hover:text-sky-300"
+                    >
+                      Copy
+                    </button>
+                  </div>
+                  <pre className="rounded-lg bg-slate-950 border border-slate-800 p-3 text-[11px] text-slate-300 overflow-x-auto">{content}</pre>
+                </div>
+              ))}
             </div>
           )}
         </div>
