@@ -11,6 +11,9 @@ import { syncPropertyPipeline } from './services/syncService.js'
 import { initJobQueue } from './queue/jobQueue.js'
 import { authRoutes } from './routes/auth.js'
 import { propertyRoutes } from './routes/properties.js'
+import { billingRoutes } from './routes/billing.js'
+import { intelligenceRoutes } from './routes/intelligence.js'
+import { partnerRoutes } from './routes/partners.js'
 import { verifyWebhook } from './utils/crypto.js'
 
 const app = Fastify({ logger: true })
@@ -108,6 +111,9 @@ app.post('/v1/webhooks/localapex', async (req, reply) => {
 
 await app.register(authRoutes)
 await app.register(propertyRoutes)
+await app.register(billingRoutes)
+await app.register(intelligenceRoutes)
+await app.register(partnerRoutes)
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const webDistDir = path.resolve(__dirname, '..', 'web', 'dist')
