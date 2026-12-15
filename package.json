@@ -1,0 +1,24 @@
+{
+  "name": "signalstack",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "SignalStack — Enterprise Technical SEO, Search Console Intelligence & AI-Search Visibility Platform",
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "check": "node src/cli.js",
+    "lint": "eslint .",
+    "test": "node --test tests/*.test.js"
+  },
+  "dependencies": {
+    "fastify": "^5.2.0",
+    "pg": "^8.13.1",
+    "playwright": "^1.50.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.21.0",
+    "eslint": "^9.21.0",
+    "globals": "^16.0.0"
+  }
+}
