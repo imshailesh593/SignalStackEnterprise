@@ -10,7 +10,8 @@
     "migrate": "node src/db/migrate.js",
     "check": "node src/cli.js",
     "lint": "eslint .",
-    "test": "node --test tests/*.test.js"
+    "test": "node --test tests/*.test.js",
+    "build:web": "npm --prefix web run build"
   },
   "dependencies": {
     "bullmq": "^5.40.0",

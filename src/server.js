@@ -1,3 +1,6 @@
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import Fastify from 'fastify'
 import { runQuickPublicCheck } from './crawler/httpScanner.js'
 import { runDualPassDiff } from './crawler/renderDiff.js'
@@ -105,6 +108,41 @@ app.post('/v1/webhooks/localapex', async (req, reply) => {
 
 await app.register(authRoutes)
 await app.register(propertyRoutes)
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const webDistDir = path.resolve(__dirname, '..', 'web', 'dist')
+const webIndexHtml = path.join(webDistDir, 'index.html')
+
+if (existsSync(webIndexHtml)) {
+  const mimeTypes = {
+    '.html': 'text/html; charset=utf-8',
+    '.js': 'application/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.svg': 'image/svg+xml',
+    '.png': 'image/png',
+    '.json': 'application/json; charset=utf-8',
+    '.ico': 'image/x-icon',
+  }
+
+  app.get('/assets/*', async (request, reply) => {
+    const relPath = request.url.split('?')[0].replace(/^\/+/, '')
+    const fullPath = path.resolve(webDistDir, relPath)
+    if (!fullPath.startsWith(webDistDir) || !existsSync(fullPath) || !statSync(fullPath).isFile()) {
+      return reply.code(404).send({ error: 'Asset not found' })
+    }
+    const ext = path.extname(fullPath)
+    return reply
+      .type(mimeTypes[ext] || 'application/octet-stream')
+      .send(readFileSync(fullPath))
+  })
+
+  app.setNotFoundHandler(async (request, reply) => {
+    if (request.method === 'GET' && !request.url.startsWith('/v1/') && !request.url.startsWith('/health')) {
+      return reply.type('text/html; charset=utf-8').send(readFileSync(webIndexHtml))
+    }
+    return reply.code(404).send({ error: 'Not found' })
+  })
+}
 
 const port = Number(process.env.PORT || 4040)
 app.listen({ port, host: '0.0.0.0' }).catch((err) => {
