@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/banner-night.svg">
+  <img src=".github/banner-day.svg" width="100%" alt="SignalStack. Sees a page the way crawlers do.">
+</picture>
+
 # SignalStack
 
 **A technical SEO auditor that sees a page the way search engines and AI crawlers do.** It fetches a page as raw HTML, renders it in a real browser, compares the two, and explains what is wrong.
