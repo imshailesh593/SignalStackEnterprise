@@ -1,4 +1,4 @@
-import { readFileSync } from 'fs'
+import { readFileSync, readdirSync } from 'fs'
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
 import { getPool } from '../db.js'
@@ -8,9 +8,10 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 export async function runMigrations() {
   const pool = getPool()
   if (!pool) throw new Error('DATABASE_URL is required to run migrations')
-  const sql = readFileSync(join(__dirname, '../../sql/001_init.sql'), 'utf8')
-  await pool.query(sql)
-  return { applied: '001_init.sql' }
+  const dir = join(__dirname, '../../sql')
+  const files = readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()
+  for (const file of files) await pool.query(readFileSync(join(dir, file), 'utf8'))
+  return { applied: files.join(', ') }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

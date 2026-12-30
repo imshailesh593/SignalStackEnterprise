@@ -60,16 +60,44 @@ export async function propertyRoutes(app) {
     }
   })
 
+  app.get('/v1/properties/:id/performance', { preHandler: [requireAuth] }, async (req, reply) => {
+    const property = await getPropertyById(req.params.id, req.user.tenantId)
+    if (!property) return reply.code(404).send({ error: 'Property not found' })
+    const pool = requirePool()
+    // The latest 28 days of data against the 28 before them.
+    const totals = (from, to) => pool.query(
+      `SELECT COALESCE(SUM(clicks),0)::int AS clicks, COALESCE(SUM(impressions),0)::int AS impressions,
+              ROUND(SUM(position * impressions) / NULLIF(SUM(impressions),0), 1)::float AS position
+       FROM search_daily WHERE property_id = $1 AND dimension = 'site' AND metric_date > CURRENT_DATE - $2::int AND metric_date <= CURRENT_DATE - $3::int`,
+      [property.id, from, to],
+    )
+    const top = (dimension) => pool.query(
+      `SELECT key, SUM(clicks)::int AS clicks, SUM(impressions)::int AS impressions,
+              ROUND(SUM(position * impressions) / NULLIF(SUM(impressions),0), 1)::float AS position
+       FROM search_daily WHERE property_id = $1 AND dimension = $2 AND metric_date > CURRENT_DATE - 28
+       GROUP BY key ORDER BY clicks DESC, impressions DESC LIMIT 10`,
+      [property.id, dimension],
+    )
+    const [current, previous, pages, queries, scores] = await Promise.all([
+      totals(28, 0), totals(56, 28), top('page'), top('query'),
+      pool.query('SELECT captured_on, score, pages_checked FROM site_scores WHERE property_id = $1 ORDER BY captured_on DESC LIMIT 30', [property.id]),
+    ])
+    return { current: current.rows[0], previous: previous.rows[0], topPages: pages.rows, topQueries: queries.rows, scores: scores.rows }
+  })
+
   app.get('/v1/properties/:id/urls', { preHandler: [requireAuth] }, async (req, reply) => {
     const property = await getPropertyById(req.params.id, req.user.tenantId)
     if (!property) return reply.code(404).send({ error: 'Property not found' })
     const pool = requirePool()
     const res = await pool.query(
-      `SELECT u.*, s.http_status, s.coverage_state, s.raw_word_count, s.rendered_word_count, s.schema_types, s.captured_at
+      `SELECT u.*, s.http_status, i.coverage_state, s.raw_word_count, s.rendered_word_count, s.schema_types, s.captured_at
        FROM urls u
        LEFT JOIN LATERAL (
-         SELECT * FROM url_snapshots WHERE url_id = u.id ORDER BY captured_at DESC LIMIT 1
+         SELECT * FROM url_snapshots WHERE url_id = u.id AND http_status IS NOT NULL ORDER BY captured_at DESC LIMIT 1
        ) s ON true
+       LEFT JOIN LATERAL (
+         SELECT coverage_state FROM url_snapshots WHERE url_id = u.id AND coverage_state IS NOT NULL ORDER BY captured_at DESC LIMIT 1
+       ) i ON true
        WHERE u.property_id = $1
        ORDER BY u.tier ASC, u.url ASC
        LIMIT 200`,

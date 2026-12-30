@@ -5,11 +5,12 @@ import { getPool } from '../db.js'
  * Pure helper to compute AI-readiness Share-of-Voice from a quick audit result.
  */
 export function computeAiReadinessShare(audit) {
-  const blockedBots = (audit.aiBots || []).filter((b) => b.blocked).length
-  const totalBots = (audit.aiBots || []).length || 1
+  const statuses = Object.values(audit.aiBots || {})
+  const blockedBots = statuses.filter((status) => status === 403 || status === 429).length
+  const totalBots = statuses.length || 1
   const botOpenness = ((totalBots - blockedBots) / totalBots) * 40
-  const llmsScore = audit.llmsTxt?.present ? 25 : 0
-  const schemaCount = audit.signals?.schemaTypes?.length || 0
+  const llmsScore = audit.llmsTxt?.status === 200 ? 25 : 0
+  const schemaCount = audit.http?.schemaTypes?.length || 0
   const schemaScore = Math.min(35, schemaCount * 12)
   return Number((botOpenness + llmsScore + schemaScore).toFixed(2))
 }
@@ -23,7 +24,7 @@ export async function scanCompetitorDomain(property, competitorDomain) {
 
   const audit = await runQuickPublicCheck(`https://${cleanDomain}/`)
   const aiCitationShare = computeAiReadinessShare(audit)
-  const schemaTypes = audit.signals?.schemaTypes || []
+  const schemaTypes = audit.http?.schemaTypes || []
 
   const pool = getPool()
   if (pool && property?.id) {
@@ -38,8 +39,8 @@ export async function scanCompetitorDomain(property, competitorDomain) {
     competitorDomain: cleanDomain,
     aiCitationShare,
     schemaTypes,
-    llmsTxtPresent: Boolean(audit.llmsTxt?.present),
-    robotsBlockedBots: (audit.aiBots || []).filter((b) => b.blocked).map((b) => b.bot),
+    llmsTxtPresent: audit.llmsTxt?.status === 200,
+    robotsBlockedBots: Object.entries(audit.aiBots || {}).filter(([, status]) => status === 403 || status === 429).map(([bot]) => bot),
     publicScore: audit.score,
     capturedAt: new Date().toISOString(),
   }

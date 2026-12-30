@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import SeoPanel from './SeoPanel.jsx'
 
 export default function DashboardView() {
   const [token, setToken] = useState(() => localStorage.getItem('ss_token') || '')
@@ -11,6 +12,7 @@ export default function DashboardView() {
   const [newProp, setNewProp] = useState({ gscSiteUrl: 'sc-domain:mavericinfotech.in', canonicalOrigin: 'https://mavericinfotech.in' })
   const [health, setHealth] = useState(null)
   const [urls, setUrls] = useState([])
+  const [performance, setPerformance] = useState(null)
   const [diagnostics, setDiagnostics] = useState([])
   const [subdomains, setSubdomains] = useState(null)
   const [statusMsg, setStatusMsg] = useState('')
@@ -62,8 +64,10 @@ export default function DashboardView() {
       api(`/v1/properties/${selectedId}/digest`),
       api(`/v1/properties/${selectedId}/decay`),
       api(`/v1/properties/${selectedId}/competitors`),
+      api(`/v1/properties/${selectedId}/performance`),
     ])
-      .then(([h, u, d, dig, dec, comp]) => {
+      .then(([h, u, d, dig, dec, comp, perf]) => {
+        setPerformance(perf)
         setHealth(h)
         setUrls(u.urls || [])
         setDiagnostics(d.diagnostics || [])
@@ -353,6 +357,8 @@ export default function DashboardView() {
 
       {subTab === 'overview' && (
         <>
+
+      <SeoPanel performance={performance} issues={diagnostics} />
 
       {/* Add Property */}
       <form onSubmit={handleAddProperty} className="rounded-2xl border border-slate-800 bg-slate-900 p-5 grid sm:grid-cols-3 gap-3">

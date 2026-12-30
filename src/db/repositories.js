@@ -93,18 +93,49 @@ export async function insertUrlSnapshot(snap) {
   return res.rows[0]
 }
 
-export async function saveDiagnostics(propertyId, diagnostics) {
+/**
+ * One open row per rule: an issue that is still there is updated, not duplicated.
+ * Rules under the given prefixes that were not reported this time are marked resolved.
+ */
+export async function saveDiagnostics(propertyId, diagnostics, { resolvePrefixes = [] } = {}) {
   const pool = requirePool()
   const saved = []
   for (const d of diagnostics) {
-    const res = await pool.query(
-      `INSERT INTO diagnostics (property_id, rule_code, severity, affected_count, summary, remediation_patch)
-       VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-      [propertyId, d.ruleCode, d.severity, d.affectedCount || 1, d.summary, d.remediationPatch || null],
+    const values = [propertyId, d.ruleCode, d.severity, d.affectedCount || 1, d.summary, d.remediationPatch || null, JSON.stringify(d.details || [])]
+    let res = await pool.query(
+      `UPDATE diagnostics SET severity = $3, affected_count = $4, summary = $5, remediation_patch = $6, details = $7
+       WHERE property_id = $1 AND rule_code = $2 AND status <> 'resolved' RETURNING *`,
+      values,
     )
+    if (!res.rows.length) {
+      res = await pool.query(
+        `INSERT INTO diagnostics (property_id, rule_code, severity, affected_count, summary, remediation_patch, details)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+        values,
+      )
+    }
     saved.push(res.rows[0])
   }
+  for (const prefix of resolvePrefixes) {
+    await pool.query(
+      `UPDATE diagnostics SET status = 'resolved', resolved_at = now()
+       WHERE property_id = $1 AND status <> 'resolved' AND starts_with(rule_code, $2) AND NOT (rule_code = ANY($3::text[]))`,
+      [propertyId, prefix, diagnostics.map((d) => d.ruleCode)],
+    )
+  }
   return saved
+}
+
+export async function saveSiteScore(propertyId, { score, pagesChecked }) {
+  await requirePool().query(
+    `INSERT INTO site_scores (property_id, captured_on, score, pages_checked) VALUES ($1, CURRENT_DATE, $2, $3)
+     ON CONFLICT (property_id, captured_on) DO UPDATE SET score = EXCLUDED.score, pages_checked = EXCLUDED.pages_checked`,
+    [propertyId, score, pagesChecked],
+  )
+}
+
+export async function listAllProperties() {
+  return (await requirePool().query('SELECT * FROM properties ORDER BY created_at')).rows
 }
 
 export async function logAudit({ tenantId, actorId = null, action, targetType = null, targetId = null, metadata = {} }) {

@@ -43,7 +43,7 @@ export async function inspectUrl(accessToken, siteUrl, inspectionUrl) {
   return res.json()
 }
 
-export async function querySearchAnalytics(accessToken, siteUrl, { startDate, endDate, rowLimit = 100 }) {
+export async function querySearchAnalytics(accessToken, siteUrl, { startDate, endDate, rowLimit = 100, startRow = 0, dimensions = ['page'] }) {
   const res = await fetch(
     `https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(siteUrl)}/searchAnalytics/query`,
     {
@@ -52,7 +52,7 @@ export async function querySearchAnalytics(accessToken, siteUrl, { startDate, en
         Authorization: `Bearer ${accessToken}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ startDate, endDate, dimensions: ['page'], rowLimit }),
+      body: JSON.stringify({ startDate, endDate, dimensions, rowLimit, startRow }),
     },
   )
   if (!res.ok) throw new Error(`Search Analytics ${res.status}: ${await res.text()}`)

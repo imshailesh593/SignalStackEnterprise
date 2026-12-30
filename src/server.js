@@ -9,6 +9,7 @@ import { scanSubdomains } from './services/dnsScanner.js'
 import { buildHealthSummary } from './services/localApexBridge.js'
 import { syncPropertyPipeline } from './services/syncService.js'
 import { initJobQueue } from './queue/jobQueue.js'
+import { scheduleDaily } from './daily.js'
 import { authRoutes } from './routes/auth.js'
 import { propertyRoutes } from './routes/properties.js'
 import { billingRoutes } from './routes/billing.js'
@@ -153,7 +154,9 @@ if (existsSync(webIndexHtml)) {
 }
 
 const port = Number(process.env.PORT || 4040)
-app.listen({ port, host: '0.0.0.0' }).catch((err) => {
+app.listen({ port, host: '0.0.0.0' }).then(() => {
+  if (process.env.DATABASE_URL) scheduleDaily((m) => app.log.info(m))
+}).catch((err) => {
   app.log.error(err)
   process.exit(1)
 })

@@ -9,6 +9,7 @@
     "start": "node src/server.js",
     "migrate": "node src/db/migrate.js",
     "check": "node src/cli.js",
+    "daily": "node src/daily.js",
     "lint": "eslint .",
     "test": "node --test tests/*.test.js",
     "build:web": "npm --prefix web run build"

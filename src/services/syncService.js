@@ -2,7 +2,9 @@ import { fetchSitemapEntries } from './sitemapParser.js'
 import { runQuickPublicCheck, scanHttp } from '../crawler/httpScanner.js'
 import { runDualPassDiff } from '../crawler/renderDiff.js'
 import { runDiagnostics } from '../rules/diagnosticEngine.js'
-import { upsertDiscoveredUrls, insertUrlSnapshot, saveDiagnostics } from '../db/repositories.js'
+import { upsertDiscoveredUrls, insertUrlSnapshot, saveDiagnostics, saveSiteScore, requirePool } from '../db/repositories.js'
+import { auditSite } from '../audit/siteAudit.js'
+import { syncSearchConsole, indexIssue } from './gscSync.js'
 
 export function selectUrlsForInspection(urlRows, dailyBudget = 1500) {
   const cap = Math.floor(dailyBudget * 0.8) // Reserve 20% for on-demand user checks
@@ -11,7 +13,7 @@ export function selectUrlsForInspection(urlRows, dailyBudget = 1500) {
 }
 
 export async function syncPropertyPipeline(property, { withPlaywright = false } = {}) {
-  const entries = await fetchSitemapEntries(property.canonical_origin, 200)
+  const entries = await fetchSitemapEntries(property.canonical_origin, 500)
   const fallback = entries.length ? entries : [{ url: `${property.canonical_origin}/`, tier: 1, inSitemap: false, pageGroup: 'home' }]
   const savedUrls = await upsertDiscoveredUrls(property.id, fallback)
 
@@ -40,14 +42,33 @@ export async function syncPropertyPipeline(property, { withPlaywright = false } 
     })
   }
 
-  const diags = runDiagnostics({ quickCheck, dualPass: dualPassSample })
-  const savedDiags = await saveDiagnostics(property.id, diags)
+  const site = await auditSite(property.canonical_origin)
+  await saveSiteScore(property.id, site)
+
+  // Search Console needs a service account that has been added to the property. A failure here must not lose the audit.
+  let searchConsole = 'not configured'
+  const resolve = ['SITE_', 'AI_BOT_']
+  // The site audit reports refused AI crawlers itself, with every bot named.
+  const found = [...runDiagnostics({ quickCheck, dualPass: dualPassSample }).filter((d) => d.ruleCode !== 'AI_BOT_BLOCKED'), ...site.issues]
+  if (process.env.GSC_SERVICE_ACCOUNT_PATH) {
+    try {
+      searchConsole = await syncSearchConsole(requirePool(), property, process.env.GSC_SERVICE_ACCOUNT_PATH)
+      const notIndexed = await indexIssue(requirePool(), property.id)
+      if (notIndexed) found.push(notIndexed)
+      resolve.push('GSC_')
+    } catch (err) {
+      searchConsole = `failed: ${err.message}`
+      found.push({ ruleCode: 'GSC_SYNC_FAILED', severity: 'medium', summary: `Search Console sync failed: ${err.message.slice(0, 200)}` })
+    }
+  }
+  const savedDiags = await saveDiagnostics(property.id, found, { resolvePrefixes: resolve })
 
   return {
     propertyId: property.id,
     urlsDiscovered: savedUrls.length,
     urlsScanned: Math.min(toInspect.length, 25),
-    score: quickCheck.score,
+    score: site.score,
+    searchConsole,
     diagnosticsCreated: savedDiags.length,
   }
 }

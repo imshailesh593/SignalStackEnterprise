@@ -20,9 +20,9 @@ test('billing catalog and Razorpay HMAC signature verification', () => {
 
 test('intelligenceService computes AI readiness, content decay, and ROI digest', () => {
   const aiShare = computeAiReadinessShare({
-    aiBots: [{ bot: 'GPTBot', blocked: false }, { bot: 'ClaudeBot', blocked: false }],
-    llmsTxt: { present: true },
-    signals: { schemaTypes: ['Organization', 'Service', 'FAQPage'] },
+    aiBots: { OAI_SearchBot: 200, ClaudeBot: 200 },
+    llmsTxt: { status: 200 },
+    http: { schemaTypes: ['Organization', 'Service', 'FAQPage'] },
   })
   assert.equal(aiShare, 100)
 
